@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Tatetí — Juego responsive</title>
+  <style>
+    :root{
+      --bg:#0f1724; /* dark navy */
+      --card:#0b1220;
+      --accent:#06b6d4; /* teal */
+      --accent-2:#ef4444; /* red */
+      --muted:#94a3b8;
+      --cell-size: calc(min(84vw, 360px) / 3);
+      --gap: 8px;
+      color-scheme: dark;
+      font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0; background:linear-gradient(180deg,var(--bg), #071021 120%);
+      display:flex; align-items:center; justify-content:center; padding:18px; color:#e6eef6;
+    }
+
+    .container{
+      width:100%; max-width:520px; background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));
+      border-radius:16px; padding:18px; box-shadow:0 8px 30px rgba(2,6,23,0.6);
+    }
+
+    header{
+      display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px;
+    }
+    h1{font-size:20px;margin:0}
+    .meta{display:flex; gap:8px; align-items:center}
+    .btn{background:transparent; border:1px solid rgba(255,255,255,0.06); padding:8px 12px; border-radius:10px; font-size:14px; color:var(--muted);}
+    .btn.primary{background:linear-gradient(90deg,var(--accent),#7dd3fc); color:#052025; border:none}
+
+    .board-wrap{display:flex; flex-direction:column; align-items:center; gap:12px}
+
+    .board{
+      display:grid; grid-template-columns:repeat(3,1fr); gap:var(--gap);
+      width: calc(var(--cell-size) * 3 + var(--gap) * 2);
+      height: calc(var(--cell-size) * 3 + var(--gap) * 2);
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+      margin:0 auto;
+    }
+
+    .cell{
+      background:linear-gradient(180deg,#071022 20%, #0b1530 100%);
+      border-radius:12px; display:flex; align-items:center; justify-content:center; font-size:calc(var(--cell-size) / 2.8);
+      user-select:none; -webkit-user-select:none; cursor:pointer; transition:transform .12s ease, box-shadow .12s ease;
+      box-shadow: 0 4px 12px rgba(2,6,23,0.6) inset, 0 6px 18px rgba(2,6,23,0.4);
+    }
+    .cell:active{transform:scale(.98)}
+    .cell.x{color:rgba(125,211,252,0.98);}
+    .cell.o{color:rgba(254,226,226,0.98);}
+    .mark{pointer-events:none; display:flex; align-items:center; justify-content:center}
+
+    .status-row{display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:6px}
+    .status{font-size:14px; color:var(--muted)}
+
+    .controls{display:flex; gap:8px}
+
+    .score{display:flex; gap:10px; align-items:center}
+    .score .box{background:rgba(255,255,255,0.02); padding:8px 10px; border-radius:10px; font-size:13px}
+
+    .win-line{position:absolute; pointer-events:none}
+
+    /* small screens tweaks */
+    @media (max-width:420px){
+      :root{--cell-size: calc(min(92vw, 360px) / 3)}
+      .cell{border-radius:10px}
+      h1{font-size:18px}
+    }
+
+    /* accessible focus */
+    .cell:focus{outline:3px solid rgba(6,182,212,0.12); outline-offset:3px}
+
+    footer{margin-top:12px; text-align:center; color:var(--muted); font-size:12px}
+
+    /* small winner highlight */
+    .cell.winner{box-shadow:0 8px 30px rgba(6,182,212,0.12), 0 0 30px rgba(6,182,212,0.06); transform:scale(1.02)}
+
+  </style>
+</head>
+<body>
+  <div class="container" role="application" aria-label="Juego de Tatetí">
+    <header>
+      <h1>Tatetí</h1>
+      <div class="meta">
+        <div class="score" aria-hidden="false">
+          <div class="box">X: <span id="scoreX">0</span></div>
+          <div class="box">O: <span id="scoreO">0</span></div>
+          <div class="box">Empates: <span id="scoreT">0</span></div>
+        </div>
+        <button class="btn" id="btnMode" title="Cambiar modo">2 jugadores</button>
+      </div>
+    </header>
+
+    <div class="board-wrap">
+      <div id="board" class="board" role="grid" aria-label="Tablero de tatetí"></div>
+
+      <div class="status-row" aria-live="polite">
+        <div class="status" id="status">Turno: <strong id="turnLabel">X</strong></div>
+        <div class="controls">
+          <button class="btn" id="btnUndo" title="Deshacer movimiento">Deshacer</button>
+          <button class="btn primary" id="btnReset" title="Reiniciar juego">Reiniciar</button>
+        </div>
+      </div>
+    </div>
+
+    <footer>Toque una casilla para jugar. Diseño optimizado para celular.</footer>
+  </div>
+
+  <script>
+    // Tatetí — JavaScript (2 jugadores local / vs CPU simple)
+    (function(){
+      const boardEl = document.getElementById('board');
+      const statusEl = document.getElementById('status');
+      const turnLabel = document.getElementById('turnLabel');
+      const btnReset = document.getElementById('btnReset');
+      const btnUndo = document.getElementById('btnUndo');
+      const btnMode = document.getElementById('btnMode');
+      const scoreX = document.getElementById('scoreX');
+      const scoreO = document.getElementById('scoreO');
+      const scoreT = document.getElementById('scoreT');
+
+      let cells = Array(9).fill(null); // 'X' or 'O' or null
+      let current = 'X';
+      let history = [];
+      let scores = {X:0,O:0,T:0};
+      let gameOver = false;
+      let vsCPU = false; // mode
+
+      const wins = [
+        [0,1,2],[3,4,5],[6,7,8],
+        [0,3,6],[1,4,7],[2,5,8],
+        [0,4,8],[2,4,6]
+      ];
+
+      function createBoard(){
+        boardEl.innerHTML = '';
+        cells = Array(9).fill(null);
+        gameOver = false;
+        history = [];
+        for(let i=0;i<9;i++){
+          const cell = document.createElement('button');
+          cell.className = 'cell';
+          cell.setAttribute('role','gridcell');
+          cell.setAttribute('aria-label', `Casilla ${i+1}`);
+          cell.dataset.idx = i;
+          cell.innerHTML = '<span class="mark"></span>';
+          cell.addEventListener('click', onCellClick);
+          cell.addEventListener('keyup', e=>{ if(e.key === 'Enter') cell.click(); });
+          boardEl.appendChild(cell);
+        }
+        updateUI();
+      }
+
+      function onCellClick(e){
+        const idx = Number(e.currentTarget.dataset.idx);
+        if(gameOver || cells[idx]) return;
+        makeMove(idx, current);
+        if(!gameOver && vsCPU && current === 'O'){
+          setTimeout(cpuMove, 250);
+        }
+      }
+
+      function makeMove(idx, player){
+        cells[idx] = player;
+        history.push(idx);
+        renderCell(idx);
+        const res = checkWinner();
+        if(res){
+          endGame(res);
+          return;
+        }
+        current = (player === 'X') ? 'O' : 'X';
+        updateUI();
+
+        // If vs CPU and it's CPU's turn, do CPU move (CPU is 'O')
+        if(vsCPU && current === 'O' && !gameOver){
+          setTimeout(cpuMove, 300);
+        }
+      }
+
+      function renderCell(i){
+        const cell = boardEl.children[i];
+        const val = cells[i];
+        const mark = cell.querySelector('.mark');
+        mark.textContent = val ? val : '';
+        cell.classList.remove('x','o','winner');
+        if(val) cell.classList.add(val.toLowerCase());
+      }
+
+      function checkWinner(){
+        for(const [a,b,c] of wins){
+          if(cells[a] && cells[a] === cells[b] && cells[a] === cells[c]){
+            return {winner: cells[a], line:[a,b,c]};
+          }
+        }
+        if(cells.every(Boolean)) return {winner: null}; // tie
+        return null;
+      }
+
+      function endGame(res){
+        gameOver = true;
+        if(res.winner){
+          // highlight winning cells
+          res.line.forEach(i=> boardEl.children[i].classList.add('winner'));
+          statusEl.textContent = `¡Gana ${res.winner}!`;
+          scores[res.winner]++;
+        } else {
+          statusEl.textContent = '¡Empate!';
+          scores.T++;
+        }
+        updateScores();
+      }
+
+      function updateScores(){
+        scoreX.textContent = scores.X;
+        scoreO.textContent = scores.O;
+        scoreT.textContent = scores.T;
+      }
+
+      function updateUI(){
+        turnLabel.textContent = current;
+        statusEl.textContent = `Turno: `;
+        statusEl.appendChild(turnLabel);
+      }
+
+      function cpuMove(){
+        if(gameOver) return;
+        // simple CPU: win if possible, block if needed, otherwise random
+        const cpu = 'O', human = 'X';
+        // try win
+        let choice = findBestMove(cpu) || findBestMove(human) || randomMove();
+        if(choice != null) makeMove(choice, cpu);
+      }
+
+      function findBestMove(player){
+        for(let i=0;i<9;i++){
+          if(!cells[i]){
+            cells[i] = player;
+            const res = checkWinner();
+            cells[i] = null;
+            if(res && res.winner === player) return i;
+          }
+        }
+        return null;
+      }
+
+      function randomMove(){
+        const avail = cells.map((v,i)=>v?null:i).filter(Number.isFinite);
+        if(avail.length===0) return null;
+        return avail[Math.floor(Math.random()*avail.length)];
+      }
+
+      btnReset.addEventListener('click', ()=>{
+        createBoard();
+      });
+
+      btnUndo.addEventListener('click', ()=>{
+        if(history.length===0 || gameOver) return;
+        const last = history.pop();
+        cells[last] = null;
+        current = (current === 'X') ? 'O' : 'X';
+        renderCell(last);
+        updateUI();
+      });
+
+      btnMode.addEventListener('click', ()=>{
+        vsCPU = !vsCPU;
+        btnMode.textContent = vsCPU? 'vs CPU' : '2 jugadores';
+        // reset when switching
+        createBoard();
+      });
+
+      // init
+      createBoard();
+
+      // expose for debugging (optional)
+      window.Tateti = {createBoard, cells, scores};
+
+    })();
+  </script>
+</body>
+</html>
